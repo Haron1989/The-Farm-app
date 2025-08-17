@@ -1,0 +1,1759 @@
+﻿import { useState, useEffect } from 'react';
+import { TrendingUp, TrendingDown, DollarSign, Calendar, Search, Filter, FileText, BarChart3, PieChart, Receipt, CreditCard, Target, Users, Building, Shield, AlertCircle, Download, PrinterIcon, RefreshCw, Zap, Activity } from 'lucide-react';
+import { financialAPI, goatsAPI } from '../api';
+import { FinancialRecord, Goat } from '../types';
+import AutomatedDataFlow from '../services/AutomatedDataFlow';
+import AutomatedDataFlowDemo from '../components/AutomatedDataFlowDemo';
+import AutomatedIntegrationDashboard from '../components/AutomatedIntegrationDashboard';
+
+const Financial = () => {
+    const [records, setRecords] = useState<FinancialRecord[]>([]);
+    const [goats, setGoats] = useState<Goat[]>([]);
+    const [filteredRecords, setFilteredRecords] = useState<FinancialRecord[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [typeFilter, setTypeFilter] = useState('all');
+    const [categoryFilter, setCategoryFilter] = useState('all');
+    const [sourceModuleFilter, setSourceModuleFilter] = useState('all');
+    const [activeTab, setActiveTab] = useState('overview');
+    const [selectedPeriod, setSelectedPeriod] = useState('month');
+    const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false); // DISABLED to prevent infinite loops
+    const [autoSyncEnabled, setAutoSyncEnabled] = useState(false); // DISABLED to prevent infinite loops
+    const [lastRefreshTime, setLastRefreshTime] = useState<Date | null>(null);
+
+    // Breakeven Analysis State
+    const [breakevenPeriod, setBreakevenPeriod] = useState<'monthly' | 'yearly' | 'custom'>('monthly');
+    const [customStartDate, setCustomStartDate] = useState('');
+    const [customEndDate, setCustomEndDate] = useState('');
+    const [simulationMode, setSimulationMode] = useState(false);
+    const [simulationValues, setSimulationValues] = useState({
+        fixedCosts: 0,
+        variableCostPerUnit: 25,
+        sellingPricePerUnit: 150,
+        targetProfit: 0
+    });
+
+    useEffect(() => {
+        fetchData();
+    }, []);
+
+    useEffect(() => {
+        filterRecords();
+    }, [records, searchTerm, typeFilter, categoryFilter, sourceModuleFilter]);
+
+    const fetchData = async () => {
+        try {
+            setLoading(true);
+            const [financialResponse, goatsResponse] = await Promise.all([
+                financialAPI.getAll(),
+                goatsAPI.getAll()
+            ]);
+            setRecords(financialResponse.data);
+            setGoats(goatsResponse.data);
+            setLastRefreshTime(new Date());
+        } catch (error) {
+            console.error('Error fetching data:', error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleManualRefresh = async () => {
+        console.log('🔄 Manual refresh triggered...');
+        await fetchData();
+    };
+
+    const handleAutoRefresh = async () => {
+        if (!autoRefreshEnabled) return;
+        console.log('ðŸ”„ Auto-refreshing financial data...');
+        await fetchData();
+    };
+
+    const filterRecords = () => {
+        let filtered = records;
+
+        if (searchTerm) {
+            filtered = filtered.filter(record =>
+                record.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                record.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                record.receipt_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                record.goat_name?.toLowerCase().includes(searchTerm.toLowerCase())
+            );
+        }
+
+        if (typeFilter !== 'all') {
+            filtered = filtered.filter(record => record.type === typeFilter);
+        }
+
+        if (categoryFilter !== 'all') {
+            filtered = filtered.filter(record => record.category === categoryFilter);
+        }
+
+        if (sourceModuleFilter !== 'all') {
+            filtered = filtered.filter(record => record.source_module === sourceModuleFilter);
+        }
+
+        setFilteredRecords(filtered);
+    };
+
+    const calculateFinancials = () => {
+        const totalIncome = records.filter(r => r.type === 'income').reduce((sum, r) => sum + r.amount, 0);
+        const totalExpenses = records.filter(r => r.type === 'expense').reduce((sum, r) => sum + r.amount, 0);
+        const netProfit = totalIncome - totalExpenses;
+
+        const currentMonth = new Date().getMonth();
+        const currentYear = new Date().getFullYear();
+
+        const monthlyIncome = records
+            .filter(r => r.type === 'income' &&
+                new Date(r.transaction_date).getMonth() === currentMonth &&
+                new Date(r.transaction_date).getFullYear() === currentYear)
+            .reduce((sum, r) => sum + r.amount, 0);
+
+        const monthlyExpenses = records
+            .filter(r => r.type === 'expense' &&
+                new Date(r.transaction_date).getMonth() === currentMonth &&
+                new Date(r.transaction_date).getFullYear() === currentYear)
+            .reduce((sum, r) => sum + r.amount, 0);
+
+        return {
+            totalIncome,
+            totalExpenses,
+            netProfit,
+            monthlyIncome,
+            monthlyExpenses,
+            monthlyProfit: monthlyIncome - monthlyExpenses
+        };
+    };
+
+    const calculateBreakeven = () => {
+        const monthlyExpenses = calculateFinancials().monthlyExpenses;
+        const avgGoatPrice = 150; // Estimated average price per goat
+        const breakeven = monthlyExpenses / avgGoatPrice;
+        return Math.ceil(breakeven);
+    };
+
+    // Enhanced Breakeven Analysis Functions
+    const calculateAdvancedBreakeven = () => {
+        const financials = calculateFinancials();
+
+        // Use simulation values if simulation mode is active
+        const fixedCosts = simulationMode ? simulationValues.fixedCosts :
+            (breakevenPeriod === 'yearly' ? financials.monthlyExpenses * 12 : financials.monthlyExpenses);
+        const sellingPrice = simulationMode ? simulationValues.sellingPricePerUnit : 150;
+        const variableCost = simulationMode ? simulationValues.variableCostPerUnit : 25;
+        const targetProfit = simulationMode ? simulationValues.targetProfit : 0;
+
+        // Calculate contribution margin per unit
+        const contributionMargin = sellingPrice - variableCost;
+
+        // Calculate breakeven units
+        const breakevenUnits = Math.ceil((fixedCosts + targetProfit) / contributionMargin);
+
+        // Calculate breakeven revenue
+        const breakevenRevenue = breakevenUnits * sellingPrice;
+
+        // Calculate margin of safety
+        const currentSales = breakevenPeriod === 'yearly' ?
+            (financials.monthlyIncome * 12) : financials.monthlyIncome;
+        const marginOfSafety = currentSales > breakevenRevenue ?
+            ((currentSales - breakevenRevenue) / currentSales * 100) : 0;
+
+        // Calculate custom period if selected
+        let periodMultiplier = 1;
+        if (breakevenPeriod === 'custom' && customStartDate && customEndDate) {
+            const start = new Date(customStartDate);
+            const end = new Date(customEndDate);
+            const diffTime = Math.abs(end.getTime() - start.getTime());
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            periodMultiplier = diffDays / 30; // Convert to months
+        } else if (breakevenPeriod === 'yearly') {
+            periodMultiplier = 12;
+        }
+
+        return {
+            breakevenUnits: Math.ceil(breakevenUnits / periodMultiplier),
+            breakevenRevenue,
+            contributionMargin,
+            marginOfSafety,
+            fixedCosts,
+            variableCost,
+            sellingPrice,
+            targetProfit,
+            periodMultiplier,
+            contributionMarginRatio: (contributionMargin / sellingPrice * 100)
+        };
+    };
+
+    const runBreakevenSimulation = (scenarios: any[]) => {
+        return scenarios.map(scenario => {
+            const contributionMargin = scenario.sellingPrice - scenario.variableCost;
+            const breakevenUnits = Math.ceil((scenario.fixedCosts + scenario.targetProfit) / contributionMargin);
+            const breakevenRevenue = breakevenUnits * scenario.sellingPrice;
+
+            return {
+                ...scenario,
+                breakevenUnits,
+                breakevenRevenue,
+                contributionMargin,
+                contributionMarginRatio: (contributionMargin / scenario.sellingPrice * 100)
+            };
+        });
+    };
+
+    const getBankStatementData = () => {
+        // Sort records by date for proper bank statement order
+        const sortedRecords = [...filteredRecords].sort((a, b) =>
+            new Date(a.transaction_date).getTime() - new Date(b.transaction_date).getTime()
+        );
+
+        let runningBalance = 0;
+        const bankStatementRecords = sortedRecords.map(record => {
+            // For bank statement: income increases balance, expenses decrease balance
+            if (record.type === 'income') {
+                runningBalance += record.amount;
+            } else {
+                runningBalance -= record.amount;
+            }
+
+            return {
+                ...record,
+                runningBalance
+            };
+        });
+
+        return bankStatementRecords;
+    };
+
+    const formatCurrency = (amount: number, isCredit = false) => {
+        const formatted = `KSh ${Math.abs(amount).toLocaleString('en-KE', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        })}`;
+        return formatted;
+    };
+
+    const getUniqueSourceModules = () => {
+        const modules = records.map(record => record.source_module || 'manual').filter(Boolean);
+        return [...new Set(modules)];
+    };
+
+    const getModuleIcon = (module: string) => {
+        const icons = {
+            livestock: 'ðŸ',
+            sales: 'ðŸ’°',
+            health: 'ðŸ¥',
+            feed: 'ðŸŒ¾',
+            crop_production: 'ðŸŒ±',
+            land_lease: 'ðŸžï¸',
+            equipment: 'ðŸ”§',
+            breeding: 'ðŸ’•',
+            staff_payroll: 'ðŸ‘¥',
+            milk_production: 'ðŸ¥›',
+            utilities: 'âš¡',
+            transportation: 'ðŸš›',
+            insurance_premiums: 'ðŸ›¡ï¸',
+            insurance_claims: 'ðŸ†',
+            government_subsidies: 'ðŸ›ï¸',
+            maintenance: 'ðŸ”§',
+            training: 'ðŸ“š',
+            compliance: 'ðŸ“‹',
+            loan_payments: 'ðŸ¦',
+            services: 'ðŸŽ“',
+            manual: 'âœï¸'
+        };
+        return icons[module as keyof typeof icons] || 'ðŸ“';
+    };
+
+    const getCategoryIcon = (category: string) => {
+        const icons = {
+            feed: 'ðŸŒ¾',
+            veterinary: 'ðŸ¥',
+            equipment: 'ðŸ”§',
+            breeding: 'ðŸ',
+            sale: 'ðŸ’°',
+            milk: 'ðŸ¥›',
+            other: 'ðŸ“'
+        };
+        return icons[category as keyof typeof icons] || 'ðŸ“';
+    };
+
+    const getCategoryColor = (category: string) => {
+        const colors = {
+            feed: 'text-yellow-600 bg-yellow-100',
+            veterinary: 'text-red-600 bg-red-100',
+            equipment: 'text-blue-600 bg-blue-100',
+            breeding: 'text-purple-600 bg-purple-100',
+            sale: 'text-green-600 bg-green-100',
+            milk: 'text-indigo-600 bg-indigo-100',
+            other: 'text-gray-600 bg-gray-100'
+        };
+        return colors[category as keyof typeof colors] || 'text-gray-600 bg-gray-100';
+    };
+
+    const tabs = [
+        { id: 'overview', label: 'Overview', icon: BarChart3 },
+        { id: 'automation', label: 'Automation Hub', icon: Zap },
+        { id: 'income-statement', label: 'Income Statement', icon: TrendingUp },
+        { id: 'balance-sheet', label: 'Balance Sheet', icon: PieChart },
+        { id: 'cash-flow', label: 'Cash Flow', icon: DollarSign },
+        { id: 'records', label: 'Daily Records', icon: FileText },
+        { id: 'reports', label: 'Financial Reports', icon: Download },
+        { id: 'budget', label: 'Farm Budget', icon: Target }
+    ];
+
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center h-64">
+                <div className="spinner"></div>
+                <span className="ml-3 text-lg text-gray-600">Loading financial data...</span>
+            </div>
+        );
+    }
+
+    const financials = calculateFinancials();
+
+    return (
+        <div className="space-y-8">
+            {/* Professional Header */}
+            <div className="farm-header">
+                <div className="relative z-10">
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between">
+                        <div className="mb-6 md:mb-0">
+                            <h1 className="text-4xl font-bold mb-2 flex items-center">
+                                ï¿½ Financial Reports & Analytics
+                            </h1>
+                            <p className="text-white/90 text-lg">Automated financial reporting from all farm operations</p>
+                            <div className="mt-4 flex items-center space-x-6 text-sm">
+                                <div className="flex items-center">
+                                    <div className="status-indicator bg-white/30 mr-2"></div>
+                                    <span>{records.length} Auto-Generated Records</span>
+                                </div>
+                                <div className="flex items-center">
+                                    <DollarSign className="h-4 w-4 mr-2" />
+                                    <span>Net P&L: {formatCurrency(financials.netProfit)}</span>
+                                </div>
+                                <div className="flex items-center">
+                                    <Target className="h-4 w-4 mr-2" />
+                                    <span>Data from {getUniqueSourceModules().length} modules</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="flex gap-3">
+                            <button
+                                onClick={() => window.print()}
+                                className="btn btn-secondary bg-white/20 text-white border-white/30 hover:bg-white/30 backdrop-blur-sm"
+                            >
+                                <PrinterIcon className="h-5 w-5 mr-2" />
+                                Print Report
+                            </button>
+                            <button
+                                onClick={handleManualRefresh}
+                                className="btn btn-primary bg-white text-primary-700 hover:bg-gray-50"
+                            >
+                                <RefreshCw className="h-5 w-5 mr-2" />
+                                Refresh Data
+                            </button>
+
+                            <div className="flex items-center space-x-2">
+                                <div className={`flex items-center px-3 py-2 rounded-lg border ${autoRefreshEnabled ? 'bg-green-50 border-green-200 text-green-700' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
+                                    <Activity className="h-4 w-4 mr-2" />
+                                    <span className="text-sm font-medium">
+                                        Auto-Sync: {autoRefreshEnabled ? 'ON' : 'OFF'}
+                                    </span>
+                                    <button
+                                        onClick={() => setAutoRefreshEnabled(!autoRefreshEnabled)}
+                                        className={`ml-2 w-8 h-4 rounded-full transition-colors ${autoRefreshEnabled ? 'bg-green-500' : 'bg-gray-300'}`}
+                                    >
+                                        <div className={`w-3 h-3 bg-white rounded-full transition-transform ${autoRefreshEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
+                                    </button>
+                                </div>
+
+                                {lastRefreshTime && (
+                                    <div className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">
+                                        Last updated: {lastRefreshTime.toLocaleTimeString()}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Professional Navigation Tabs */}
+            <div className="card">
+                <div className="tab-list">
+                    {tabs.map(tab => {
+                        const Icon = tab.icon;
+                        return (
+                            <button
+                                key={tab.id}
+                                onClick={() => setActiveTab(tab.id)}
+                                className={`tab-button ${activeTab === tab.id ? 'active' : ''}`}
+                            >
+                                <Icon className="h-4 w-4" />
+                                {tab.label}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {/* Tab Content */}
+            {activeTab === 'overview' && (
+                <div className="space-y-8">
+                    {/* Professional Financial Overview Cards */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div className="metric-card">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <div className="stat-card-value text-green-600">${financials.totalIncome.toFixed(2)}</div>
+                                    <div className="stat-card-label text-green-700">Total Income</div>
+                                    <div className="stat-card-change text-green-600">
+                                        <TrendingUp className="w-3 h-3" />
+                                        This month: ${financials.monthlyIncome.toFixed(2)}
+                                    </div>
+                                </div>
+                                <div className="metric-icon bg-green-100">
+                                    <TrendingUp className="h-6 w-6 text-green-600" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="metric-card">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <div className="stat-card-value text-red-600">${financials.totalExpenses.toFixed(2)}</div>
+                                    <div className="stat-card-label text-red-700">Total Expenses</div>
+                                    <div className="stat-card-change text-red-600">
+                                        <TrendingDown className="w-3 h-3" />
+                                        This month: ${financials.monthlyExpenses.toFixed(2)}
+                                    </div>
+                                </div>
+                                <div className="metric-icon bg-red-100">
+                                    <TrendingDown className="h-6 w-6 text-red-600" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="metric-card">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <div className={`stat-card-value ${financials.netProfit >= 0 ? 'text-blue-600' : 'text-orange-600'}`}>
+                                        ${financials.netProfit.toFixed(2)}
+                                    </div>
+                                    <div className={`stat-card-label ${financials.netProfit >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>
+                                        Net Profit
+                                    </div>
+                                    <div className={`stat-card-change ${financials.monthlyProfit >= 0 ? 'text-blue-600' : 'text-orange-600'}`}>
+                                        <DollarSign className="w-3 h-3" />
+                                        This month: ${financials.monthlyProfit.toFixed(2)}
+                                    </div>
+                                </div>
+                                <div className={`metric-icon ${financials.netProfit >= 0 ? 'bg-blue-100' : 'bg-orange-100'}`}>
+                                    <DollarSign className={`h-6 w-6 ${financials.netProfit >= 0 ? 'text-blue-600' : 'text-orange-600'}`} />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Automation Information */}
+                    <div className="bg-gradient-to-r from-green-50 to-blue-50 border border-green-200 rounded-lg p-4">
+                        <div className="flex items-start">
+                            <div className="flex-shrink-0">
+                                <Zap className="h-5 w-5 text-green-600 mt-0.5" />
+                            </div>
+                            <div className="ml-3">
+                                <h3 className="text-sm font-medium text-green-800">
+                                    ðŸ”„ Fully Automated Financial Tracking
+                                </h3>
+                                <p className="text-sm text-green-700 mt-1">
+                                    All transactions including sales, purchases, expenses, and income are automatically populated from their respective farm modules.
+                                    No manual entry required - complete financial visibility through automated integration.
+                                </p>
+                                <div className="mt-2 text-xs text-green-600">
+                                    <strong>Auto-tracked:</strong> Sales, Feed Purchases, Health Expenses, Equipment, Staff Payroll, Utilities, and more
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {/* Automated Data Flow Status */}
+                        <div className="card">
+                            <div className="card-body">
+                                <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                                    <Zap className="h-5 w-5 mr-2 text-yellow-600" />
+                                    Automated Data Flow Status
+                                </h3>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="flex items-center justify-between p-2 bg-green-50 rounded-lg">
+                                        <div className="flex items-center">
+                                            <span className="mr-2">ðŸ’°</span>
+                                            <span className="text-sm font-medium">Sales</span>
+                                        </div>
+                                        <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                    </div>
+                                    <div className="flex items-center justify-between p-2 bg-green-50 rounded-lg">
+                                        <div className="flex items-center">
+                                            <span className="mr-2">ðŸ¥</span>
+                                            <span className="text-sm font-medium">Health</span>
+                                        </div>
+                                        <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                    </div>
+                                    <div className="flex items-center justify-between p-2 bg-green-50 rounded-lg">
+                                        <div className="flex items-center">
+                                            <span className="mr-2">ðŸŒ¾</span>
+                                            <span className="text-sm font-medium">Feed</span>
+                                        </div>
+                                        <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                    </div>
+                                    <div className="flex items-center justify-between p-2 bg-green-50 rounded-lg">
+                                        <div className="flex items-center">
+                                            <span className="mr-2">ðŸŒ±</span>
+                                            <span className="text-sm font-medium">Crops</span>
+                                        </div>
+                                        <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                    </div>
+                                    <div className="flex items-center justify-between p-2 bg-yellow-50 rounded-lg">
+                                        <div className="flex items-center">
+                                            <span className="mr-2">ðŸ‘¥</span>
+                                            <span className="text-sm font-medium">Staff</span>
+                                        </div>
+                                        <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
+                                    </div>
+                                    <div className="flex items-center justify-between p-2 bg-yellow-50 rounded-lg">
+                                        <div className="flex items-center">
+                                            <span className="mr-2">ðŸ¥›</span>
+                                            <span className="text-sm font-medium">Milk</span>
+                                        </div>
+                                        <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
+                                    </div>
+                                    <div className="flex items-center justify-between p-2 bg-yellow-50 rounded-lg">
+                                        <div className="flex items-center">
+                                            <span className="mr-2">âš¡</span>
+                                            <span className="text-sm font-medium">Utilities</span>
+                                        </div>
+                                        <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
+                                    </div>
+                                    <div className="flex items-center justify-between p-2 bg-yellow-50 rounded-lg">
+                                        <div className="flex items-center">
+                                            <span className="mr-2">ðŸš›</span>
+                                            <span className="text-sm font-medium">Transport</span>
+                                        </div>
+                                        <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
+                                    </div>
+                                </div>
+                                <div className="mt-4 p-3 bg-blue-50 rounded-lg">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-sm font-medium text-blue-700">Integration Status</span>
+                                        <div className="flex items-center space-x-1">
+                                            <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                            <span className="text-xs text-green-600">Active</span>
+                                            <div className="w-2 h-2 bg-yellow-500 rounded-full ml-2"></div>
+                                            <span className="text-xs text-yellow-600">Pending</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Enhanced Breakeven Analysis */}
+                        <div className="card">
+                            <div className="card-body">
+                                <div className="flex items-center justify-between mb-6">
+                                    <h3 className="text-lg font-semibold text-gray-900 flex items-center">
+                                        <Target className="h-5 w-5 mr-2 text-blue-600" />
+                                        Advanced Breakeven Analysis
+                                    </h3>
+                                    <div className="flex items-center space-x-3">
+                                        <button
+                                            onClick={() => setSimulationMode(!simulationMode)}
+                                            className={`px-3 py-1 rounded-full text-sm ${simulationMode ?
+                                                'bg-purple-100 text-purple-700' : 'bg-gray-100 text-gray-600'}`}
+                                        >
+                                            {simulationMode ? 'ðŸ§ª Simulation ON' : 'ðŸ“Š Real Data'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Period Selection */}
+                                <div className="mb-6">
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">Analysis Period</label>
+                                    <div className="grid grid-cols-3 gap-3">
+                                        {[
+                                            { value: 'monthly', label: 'Monthly Analysis', icon: 'ðŸ“…' },
+                                            { value: 'yearly', label: 'Yearly Analysis', icon: 'ðŸ—“ï¸' },
+                                            { value: 'custom', label: 'Custom Period', icon: 'âš™ï¸' }
+                                        ].map((period) => (
+                                            <button
+                                                key={period.value}
+                                                onClick={() => setBreakevenPeriod(period.value as 'monthly' | 'yearly' | 'custom')}
+                                                className={`p-3 border rounded-lg text-center transition-colors ${breakevenPeriod === period.value
+                                                    ? 'border-blue-500 bg-blue-50 text-blue-700'
+                                                    : 'border-gray-200 hover:bg-gray-50'
+                                                    }`}
+                                            >
+                                                <div className="text-lg mb-1">{period.icon}</div>
+                                                <div className="text-sm font-medium">{period.label}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Custom Date Range */}
+                                {breakevenPeriod === 'custom' && (
+                                    <div className="mb-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+                                        <h4 className="font-medium text-yellow-800 mb-3">Custom Period Settings</h4>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700 mb-1">Start Date</label>
+                                                <input
+                                                    type="date"
+                                                    value={customStartDate}
+                                                    onChange={(e) => setCustomStartDate(e.target.value)}
+                                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700 mb-1">End Date</label>
+                                                <input
+                                                    type="date"
+                                                    value={customEndDate}
+                                                    onChange={(e) => setCustomEndDate(e.target.value)}
+                                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Simulation Parameters */}
+                                {simulationMode && (
+                                    <div className="mb-6 p-4 bg-purple-50 border border-purple-200 rounded-lg">
+                                        <h4 className="font-medium text-purple-800 mb-3 flex items-center">
+                                            ðŸ§ª Simulation Parameters
+                                        </h4>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                                    Fixed Costs ({breakevenPeriod === 'yearly' ? 'Annual' : 'Monthly'})
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    value={simulationValues.fixedCosts}
+                                                    onChange={(e) => setSimulationValues(prev => ({
+                                                        ...prev, fixedCosts: Number(e.target.value)
+                                                    }))}
+                                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                                    placeholder="Enter fixed costs"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700 mb-1">Variable Cost per Goat</label>
+                                                <input
+                                                    type="number"
+                                                    value={simulationValues.variableCostPerUnit}
+                                                    onChange={(e) => setSimulationValues(prev => ({
+                                                        ...prev, variableCostPerUnit: Number(e.target.value)
+                                                    }))}
+                                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                                    placeholder="Feed, care, etc."
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700 mb-1">Selling Price per Goat</label>
+                                                <input
+                                                    type="number"
+                                                    value={simulationValues.sellingPricePerUnit}
+                                                    onChange={(e) => setSimulationValues(prev => ({
+                                                        ...prev, sellingPricePerUnit: Number(e.target.value)
+                                                    }))}
+                                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                                    placeholder="Average selling price"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700 mb-1">Target Profit</label>
+                                                <input
+                                                    type="number"
+                                                    value={simulationValues.targetProfit}
+                                                    onChange={(e) => setSimulationValues(prev => ({
+                                                        ...prev, targetProfit: Number(e.target.value)
+                                                    }))}
+                                                    className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+                                                    placeholder="Desired profit"
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Breakeven Results */}
+                                <div className="space-y-6">
+                                    {(() => {
+                                        const analysis = calculateAdvancedBreakeven();
+                                        const periodLabel = breakevenPeriod === 'yearly' ? 'year' :
+                                            breakevenPeriod === 'custom' ? 'period' : 'month';
+
+                                        return (
+                                            <>
+                                                {/* Key Metrics */}
+                                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                                    <div className="text-center p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                                                        <div className="text-2xl font-bold text-blue-600">
+                                                            {analysis.breakevenUnits}
+                                                        </div>
+                                                        <div className="text-sm text-blue-700">Goats to Breakeven</div>
+                                                        <div className="text-xs text-blue-600">per {periodLabel}</div>
+                                                    </div>
+                                                    <div className="text-center p-4 bg-green-50 border border-green-200 rounded-lg">
+                                                        <div className="text-2xl font-bold text-green-600">
+                                                            ${analysis.breakevenRevenue.toLocaleString()}
+                                                        </div>
+                                                        <div className="text-sm text-green-700">Breakeven Revenue</div>
+                                                        <div className="text-xs text-green-600">total for {periodLabel}</div>
+                                                    </div>
+                                                    <div className="text-center p-4 bg-purple-50 border border-purple-200 rounded-lg">
+                                                        <div className="text-2xl font-bold text-purple-600">
+                                                            ${analysis.contributionMargin}
+                                                        </div>
+                                                        <div className="text-sm text-purple-700">Contribution Margin</div>
+                                                        <div className="text-xs text-purple-600">per goat</div>
+                                                    </div>
+                                                    <div className="text-center p-4 bg-orange-50 border border-orange-200 rounded-lg">
+                                                        <div className="text-2xl font-bold text-orange-600">
+                                                            {analysis.marginOfSafety.toFixed(1)}%
+                                                        </div>
+                                                        <div className="text-sm text-orange-700">Margin of Safety</div>
+                                                        <div className="text-xs text-orange-600">current position</div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Detailed Analysis */}
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                                    {/* Cost Breakdown */}
+                                                    <div className="space-y-4">
+                                                        <h4 className="font-semibold text-gray-800">Cost Structure Analysis</h4>
+                                                        <div className="space-y-3">
+                                                            <div className="flex justify-between items-center p-3 bg-red-50 rounded-lg">
+                                                                <span className="text-gray-700">Fixed Costs ({periodLabel})</span>
+                                                                <span className="font-bold text-red-600">
+                                                                    ${analysis.fixedCosts.toLocaleString()}
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex justify-between items-center p-3 bg-yellow-50 rounded-lg">
+                                                                <span className="text-gray-700">Variable Cost per Goat</span>
+                                                                <span className="font-bold text-yellow-600">
+                                                                    ${analysis.variableCost}
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex justify-between items-center p-3 bg-green-50 rounded-lg">
+                                                                <span className="text-gray-700">Selling Price per Goat</span>
+                                                                <span className="font-bold text-green-600">
+                                                                    ${analysis.sellingPrice}
+                                                                </span>
+                                                            </div>
+                                                            {analysis.targetProfit > 0 && (
+                                                                <div className="flex justify-between items-center p-3 bg-blue-50 rounded-lg">
+                                                                    <span className="text-gray-700">Target Profit ({periodLabel})</span>
+                                                                    <span className="font-bold text-blue-600">
+                                                                        ${analysis.targetProfit.toLocaleString()}
+                                                                    </span>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Profitability Metrics */}
+                                                    <div className="space-y-4">
+                                                        <h4 className="font-semibold text-gray-800">Profitability Metrics</h4>
+                                                        <div className="space-y-3">
+                                                            <div className="flex justify-between items-center p-3 bg-purple-50 rounded-lg">
+                                                                <span className="text-gray-700">Contribution Margin Ratio</span>
+                                                                <span className="font-bold text-purple-600">
+                                                                    {analysis.contributionMarginRatio.toFixed(1)}%
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex justify-between items-center p-3 bg-indigo-50 rounded-lg">
+                                                                <span className="text-gray-700">Units to Cover Fixed Costs</span>
+                                                                <span className="font-bold text-indigo-600">
+                                                                    {Math.ceil(analysis.fixedCosts / analysis.contributionMargin)} goats
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex justify-between items-center p-3 bg-teal-50 rounded-lg">
+                                                                <span className="text-gray-700">Revenue per {periodLabel}</span>
+                                                                <span className="font-bold text-teal-600">
+                                                                    ${(analysis.breakevenUnits * analysis.sellingPrice).toLocaleString()}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Insights & Recommendations */}
+                                                <div className="p-4 bg-gradient-to-r from-blue-50 to-purple-50 border border-blue-200 rounded-lg">
+                                                    <h4 className="font-semibold text-gray-800 mb-3 flex items-center">
+                                                        ðŸ’¡ Business Insights
+                                                    </h4>
+                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                        <div className="space-y-2">
+                                                            <p className="text-sm text-gray-700">
+                                                                <strong>Breakeven Analysis:</strong> You need to sell {analysis.breakevenUnits} goats
+                                                                per {periodLabel} to cover all costs and reach your target profit.
+                                                            </p>
+                                                            <p className="text-sm text-gray-700">
+                                                                <strong>Contribution Margin:</strong> Each goat sold contributes ${analysis.contributionMargin}
+                                                                towards covering fixed costs and profit.
+                                                            </p>
+                                                        </div>
+                                                        <div className="space-y-2">
+                                                            <p className="text-sm text-gray-700">
+                                                                <strong>Safety Margin:</strong> Your current sales provide a {analysis.marginOfSafety.toFixed(1)}%
+                                                                safety margin above breakeven point.
+                                                            </p>
+                                                            <p className="text-sm text-gray-700">
+                                                                <strong>Optimization:</strong> Focus on increasing selling price or reducing variable
+                                                                costs to improve profitability.
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        );
+                                    })()}
+                                </div>
+
+                                {/* Quick Scenarios */}
+                                <div className="mt-6">
+                                    <h4 className="font-semibold text-gray-800 mb-4">Quick Scenario Analysis</h4>
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                        {[
+                                            {
+                                                name: "Conservative",
+                                                fixedCosts: breakevenPeriod === 'yearly' ? 24000 : 2000,
+                                                variableCost: 30,
+                                                sellingPrice: 140,
+                                                targetProfit: 0,
+                                                color: "red"
+                                            },
+                                            {
+                                                name: "Current",
+                                                fixedCosts: breakevenPeriod === 'yearly' ? 30000 : 2500,
+                                                variableCost: 25,
+                                                sellingPrice: 150,
+                                                targetProfit: 0,
+                                                color: "blue"
+                                            },
+                                            {
+                                                name: "Optimistic",
+                                                fixedCosts: breakevenPeriod === 'yearly' ? 28000 : 2300,
+                                                variableCost: 20,
+                                                sellingPrice: 160,
+                                                targetProfit: breakevenPeriod === 'yearly' ? 12000 : 1000,
+                                                color: "green"
+                                            }
+                                        ].map((scenario, index) => {
+                                            const contributionMargin = scenario.sellingPrice - scenario.variableCost;
+                                            const breakevenUnits = Math.ceil((scenario.fixedCosts + scenario.targetProfit) / contributionMargin);
+                                            const breakevenRevenue = breakevenUnits * scenario.sellingPrice;
+
+                                            return (
+                                                <div key={index} className={`p-4 bg-${scenario.color}-50 border border-${scenario.color}-200 rounded-lg`}>
+                                                    <h5 className={`font-medium text-${scenario.color}-800 mb-2`}>{scenario.name} Scenario</h5>
+                                                    <div className="space-y-1 text-sm">
+                                                        <div className="flex justify-between">
+                                                            <span className="text-gray-600">Breakeven Units:</span>
+                                                            <span className={`font-semibold text-${scenario.color}-700`}>
+                                                                {breakevenUnits} goats
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex justify-between">
+                                                            <span className="text-gray-600">Revenue Needed:</span>
+                                                            <span className={`font-semibold text-${scenario.color}-700`}>
+                                                                ${breakevenRevenue.toLocaleString()}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex justify-between">
+                                                            <span className="text-gray-600">Margin per Unit:</span>
+                                                            <span className={`font-semibold text-${scenario.color}-700`}>
+                                                                ${contributionMargin}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* Export Options */}
+                                <div className="mt-6 pt-4 border-t border-gray-200">
+                                    <div className="flex items-center justify-between">
+                                        <h4 className="font-semibold text-gray-800">Analysis Export</h4>
+                                        <div className="flex items-center space-x-2">
+                                            <button className="px-3 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 text-sm">
+                                                <Download className="h-4 w-4 inline mr-1" />
+                                                Export Analysis
+                                            </button>
+                                            <button className="px-3 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 text-sm">
+                                                ðŸ“Š Generate Report
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="card">
+                            <div className="card-body">
+                                <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                                    <BarChart3 className="h-5 w-5 mr-2 text-green-600" />
+                                    Key Performance Indicators
+                                </h3>
+                                <div className="space-y-4">
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-gray-600">Profit Margin:</span>
+                                        <span className={`font-bold ${financials.netProfit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                            {financials.totalIncome > 0 ? ((financials.netProfit / financials.totalIncome) * 100).toFixed(1) : '0'}%
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-gray-600">Revenue per Goat:</span>
+                                        <span className="font-bold text-gray-900">
+                                            ${goats.length > 0 ? (financials.totalIncome / goats.length).toFixed(2) : '0.00'}
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-gray-600">Cost per Goat:</span>
+                                        <span className="font-bold text-gray-900">
+                                            ${goats.length > 0 ? (financials.totalExpenses / goats.length).toFixed(2) : '0.00'}
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-gray-600">ROI (Annual):</span>
+                                        <span className={`font-bold ${financials.netProfit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                            {financials.totalExpenses > 0 ? ((financials.netProfit / financials.totalExpenses) * 100).toFixed(1) : '0'}%
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Core Financial Documents Info */}
+                    <div className="card">
+                        <div className="card-body">
+                            <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                                <FileText className="h-5 w-5 mr-2 text-purple-600" />
+                                Available Financial Documents
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                <div className="p-4 bg-green-50 border border-green-200 rounded-lg text-center cursor-pointer hover:bg-green-100 transition-colors"
+                                    onClick={() => setActiveTab('income-statement')}>
+                                    <TrendingUp className="h-8 w-8 text-green-600 mx-auto mb-2" />
+                                    <h4 className="font-medium text-gray-900">Income Statement</h4>
+                                    <p className="text-sm text-gray-600">Profit & Loss Report</p>
+                                </div>
+                                <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg text-center cursor-pointer hover:bg-blue-100 transition-colors"
+                                    onClick={() => setActiveTab('balance-sheet')}>
+                                    <PieChart className="h-8 w-8 text-blue-600 mx-auto mb-2" />
+                                    <h4 className="font-medium text-gray-900">Balance Sheet</h4>
+                                    <p className="text-sm text-gray-600">Assets & Liabilities</p>
+                                </div>
+                                <div className="p-4 bg-purple-50 border border-purple-200 rounded-lg text-center cursor-pointer hover:bg-purple-100 transition-colors"
+                                    onClick={() => setActiveTab('cash-flow')}>
+                                    <DollarSign className="h-8 w-8 text-purple-600 mx-auto mb-2" />
+                                    <h4 className="font-medium text-gray-900">Cash Flow</h4>
+                                    <p className="text-sm text-gray-600">Liquidity Analysis</p>
+                                </div>
+                                <div className="p-4 bg-orange-50 border border-orange-200 rounded-lg text-center cursor-pointer hover:bg-orange-100 transition-colors"
+                                    onClick={() => setActiveTab('budget')}>
+                                    <Target className="h-8 w-8 text-orange-600 mx-auto mb-2" />
+                                    <h4 className="font-medium text-gray-900">Farm Budget</h4>
+                                    <p className="text-sm text-gray-600">Planning & Analysis</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeTab === 'automation' && (
+                <div className="space-y-6">
+                    {/* Automation Hub Header */}
+                    <div className="card">
+                        <div className="card-body">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <h2 className="text-2xl font-bold text-gray-900 flex items-center">
+                                        <div className="p-2 bg-blue-100 rounded-lg mr-3">
+                                            <Zap className="h-6 w-6 text-blue-600" />
+                                        </div>
+                                        Automated Financial Integration
+                                    </h2>
+                                    <p className="text-gray-600 mt-1">
+                                        Monitor and manage automated data flow between farm modules and financial records
+                                    </p>
+                                </div>
+                                <div className="flex items-center space-x-2">
+                                    <button
+                                        onClick={() => setAutoSyncEnabled(!autoSyncEnabled)}
+                                        className={`px-4 py-2 rounded-lg font-medium transition-colors ${autoSyncEnabled
+                                            ? 'bg-green-100 text-green-700 hover:bg-green-200'
+                                            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                            }`}
+                                    >
+                                        <Activity className="h-4 w-4 inline mr-2" />
+                                        Auto-Sync {autoSyncEnabled ? 'ON' : 'OFF'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Integration Dashboard */}
+                    <AutomatedIntegrationDashboard />
+
+                    {/* Demo Section */}
+                    <div className="card">
+                        <div className="card-body">
+                            <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center">
+                                <div className="p-1 bg-purple-100 rounded mr-2">
+                                    <Activity className="h-4 w-4 text-purple-600" />
+                                </div>
+                                Live Demo & Testing
+                            </h3>
+                            <AutomatedDataFlowDemo />
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activeTab === 'records' && (
+                <div className="space-y-6">
+                    {/* Information Banner */}
+                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                        <div className="flex items-start">
+                            <div className="flex-shrink-0">
+                                <Zap className="h-5 w-5 text-blue-600 mt-0.5" />
+                            </div>
+                            <div className="ml-3">
+                                <h3 className="text-sm font-medium text-blue-800">
+                                    Automated Transaction Tracking
+                                </h3>
+                                <p className="text-sm text-blue-700 mt-1">
+                                    All financial transactions are automatically populated from various farm modules including Sales, Health, Feed, Staff, Equipment, and more.
+                                    This ensures complete financial visibility without manual data entry.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Filters and Search */}
+                    <div className="card">
+                        <div className="card-body">
+                            <div className="flex flex-col md:flex-row md:items-center md:justify-between space-y-4 md:space-y-0">
+                                <h2 className="text-2xl font-bold text-gray-900 flex items-center">
+                                    <div className="p-2 bg-green-100 rounded-lg mr-3">
+                                        <FileText className="h-6 w-6 text-green-600" />
+                                    </div>
+                                    Financial Transaction History ({filteredRecords.length})
+                                    <span className="ml-4 text-sm font-normal text-gray-600">Auto-populated from farm modules</span>
+                                </h2>
+
+                                <div className="flex items-center space-x-3 flex-wrap gap-2">
+                                    <div className="relative">
+                                        <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
+                                        <input
+                                            type="text"
+                                            placeholder="Search transactions..."
+                                            value={searchTerm}
+                                            onChange={(e) => setSearchTerm(e.target.value)}
+                                            className="pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                                        />
+                                    </div>
+
+                                    <select
+                                        value={typeFilter}
+                                        onChange={(e) => setTypeFilter(e.target.value)}
+                                        className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                                    >
+                                        <option value="all">All Types</option>
+                                        <option value="income">Income</option>
+                                        <option value="expense">Expense</option>
+                                    </select>
+
+                                    <select
+                                        value={categoryFilter}
+                                        onChange={(e) => setCategoryFilter(e.target.value)}
+                                        className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                                    >
+                                        <option value="all">All Categories</option>
+                                        <option value="feed">Feed</option>
+                                        <option value="veterinary">Veterinary</option>
+                                        <option value="equipment">Equipment</option>
+                                        <option value="breeding">Breeding</option>
+                                        <option value="sale">Sale</option>
+                                        <option value="milk">Milk</option>
+                                        <option value="crop_production">Crop Production</option>
+                                        <option value="land_lease">Land Lease</option>
+                                        <option value="other">Other</option>
+                                    </select>
+
+                                    <select
+                                        value={sourceModuleFilter}
+                                        onChange={(e) => setSourceModuleFilter(e.target.value)}
+                                        className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                                    >
+                                        <option value="all">All Sources</option>
+                                        <option value="livestock">Livestock Module</option>
+                                        <option value="sales">Sales Module</option>
+                                        <option value="health">Health Module</option>
+                                        <option value="feed">Feed Module</option>
+                                        <option value="crop_production">Crop Production</option>
+                                        <option value="land_lease">Land Lease</option>
+                                        <option value="equipment">Equipment</option>
+                                        <option value="breeding">Breeding</option>
+                                        <option value="staff_payroll">Staff Payroll</option>
+                                        <option value="milk_production">Milk Production</option>
+                                        <option value="utilities">Utilities</option>
+                                        <option value="transportation">Transportation</option>
+                                        <option value="insurance_premiums">Insurance Premiums</option>
+                                        <option value="insurance_claims">Insurance Claims</option>
+                                        <option value="government_subsidies">Government Subsidies</option>
+                                        <option value="maintenance">Maintenance</option>
+                                        <option value="training">Training</option>
+                                        <option value="compliance">Compliance</option>
+                                        <option value="loan_payments">Loan Payments</option>
+                                        <option value="services">Services</option>
+                                        <option value="manual">Manual Entry</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Automated Data Flow Demo */}
+                    <div className="mb-8">
+                        <AutomatedDataFlowDemo />
+                    </div>
+
+                    {/* Bank Statement Style Financial Records */}
+                    <div className="table-container">
+                        {filteredRecords.length === 0 ? (
+                            <div className="p-12 text-center">
+                                <DollarSign className="h-16 w-16 text-gray-400 mx-auto mb-4" />
+                                <h3 className="text-lg font-medium text-gray-900 mb-2">No financial records found</h3>
+                                <p className="text-gray-600 mb-4">
+                                    {searchTerm || typeFilter !== 'all' || categoryFilter !== 'all' || sourceModuleFilter !== 'all'
+                                        ? 'Try adjusting your filters to see more records.'
+                                        : 'Financial data will appear here automatically when you add transactions in other modules.'}
+                                </p>
+                                <div className="text-sm text-gray-500 space-y-1">
+                                    <p>ðŸ’° Sales transactions will come from the Sales module</p>
+                                    <p>ðŸ Livestock purchases will come from the Livestock module</p>
+                                    <p>ðŸ¥ Veterinary expenses will come from the Health module</p>
+                                    <p>ðŸŒ¾ Feed costs will come from the Feed module</p>
+                                    <p>ðŸŒ± Crop expenses will come from the Crop Production module</p>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="bg-white rounded-lg shadow-lg overflow-hidden">
+                                {/* Bank Statement Header */}
+                                <div className="bg-gradient-to-r from-blue-600 to-blue-800 text-white p-6">
+                                    <div className="flex justify-between items-center">
+                                        <div>
+                                            <h3 className="text-2xl font-bold">Mountain Goat Farm</h3>
+                                            <p className="text-blue-100">Farm Account Statement</p>
+                                            <p className="text-blue-200 text-sm mt-1">
+                                                Statement Period: {filteredRecords.length > 0 ? new Date(Math.min(...filteredRecords.map(r => new Date(r.transaction_date).getTime()))).toLocaleDateString() : 'N/A'} to {filteredRecords.length > 0 ? new Date(Math.max(...filteredRecords.map(r => new Date(r.transaction_date).getTime()))).toLocaleDateString() : 'N/A'}
+                                            </p>
+                                        </div>
+                                        <div className="text-right">
+                                            <div className="text-blue-100 text-sm">Current Balance</div>
+                                            <div className={`text-2xl font-bold ${financials.netProfit >= 0 ? 'text-green-300' : 'text-red-300'}`}>
+                                                {formatCurrency(financials.netProfit)}
+                                            </div>
+                                            <div className="text-blue-200 text-xs">
+                                                {filteredRecords.length} transactions
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Bank Statement Table */}
+                                <div className="overflow-x-auto">
+                                    <table className="min-w-full">
+                                        <thead className="bg-gray-50 border-b-2 border-gray-200">
+                                            <tr>
+                                                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                                    Transaction Date
+                                                </th>
+                                                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                                    Description & Source
+                                                </th>
+                                                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                                    Reference
+                                                </th>
+                                                <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                                    Debit (Expenses)
+                                                </th>
+                                                <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                                    Credit (Revenue)
+                                                </th>
+                                                <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                                    Running Balance
+                                                </th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="bg-white divide-y divide-gray-200">
+                                            {getBankStatementData().map((record, index) => (
+                                                <tr key={record.id} className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? 'bg-white' : 'bg-gray-25'}`}>
+                                                    <td className="px-4 py-4 whitespace-nowrap">
+                                                        <div className="flex items-center">
+                                                            <Calendar className="h-4 w-4 text-gray-400 mr-2" />
+                                                            <div>
+                                                                <div className="text-sm font-medium text-gray-900">
+                                                                    {new Date(record.transaction_date).toLocaleDateString('en-KE', {
+                                                                        day: '2-digit',
+                                                                        month: 'short',
+                                                                        year: 'numeric'
+                                                                    })}
+                                                                </div>
+                                                                <div className="text-xs text-gray-500">
+                                                                    {new Date(record.transaction_date).toLocaleDateString('en-KE', { weekday: 'short' })}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-4 py-4">
+                                                        <div className="flex items-start">
+                                                            <div className="flex-shrink-0 mr-3">
+                                                                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm ${getCategoryColor(record.category)}`}>
+                                                                    {getCategoryIcon(record.category)}
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex-1 min-w-0">
+                                                                <div className="text-sm font-medium text-gray-900 truncate">
+                                                                    {record.description}
+                                                                </div>
+                                                                <div className="flex items-center mt-1 space-x-2">
+                                                                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${getCategoryColor(record.category)}`}>
+                                                                        {record.category}
+                                                                    </span>
+                                                                    <div className="flex items-center text-xs text-gray-500">
+                                                                        <span className="mr-1">{getModuleIcon(record.source_module || 'manual')}</span>
+                                                                        <span>{record.source_module ? record.source_module.replace('_', ' ') : 'Manual'}</span>
+                                                                    </div>
+                                                                    {record.goat_name && (
+                                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                                                            {record.goat_name} (#{record.tag_number})
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                {record.notes && (
+                                                                    <div className="text-xs text-gray-500 mt-1 italic">
+                                                                        {record.notes}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-4 py-4 whitespace-nowrap">
+                                                        <div className="text-sm text-gray-900">
+                                                            {record.receipt_number || '-'}
+                                                        </div>
+                                                        <div className="text-xs text-gray-500">
+                                                            #{record.id}
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-4 py-4 whitespace-nowrap text-right">
+                                                        {record.type === 'expense' ? (
+                                                            <div className="text-sm font-semibold text-red-600">
+                                                                {formatCurrency(record.amount)}
+                                                            </div>
+                                                        ) : (
+                                                            <div className="text-sm text-gray-400">-</div>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-4 py-4 whitespace-nowrap text-right">
+                                                        {record.type === 'income' ? (
+                                                            <div className="text-sm font-semibold text-green-600">
+                                                                {formatCurrency(record.amount)}
+                                                            </div>
+                                                        ) : (
+                                                            <div className="text-sm text-gray-400">-</div>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-4 py-4 whitespace-nowrap text-right">
+                                                        <div className={`text-sm font-bold ${record.runningBalance >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                            {formatCurrency(record.runningBalance)}
+                                                        </div>
+                                                        <div className={`text-xs ${record.runningBalance >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+                                                            {record.runningBalance >= 0 ? 'Credit' : 'Debit'}
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                {/* Bank Statement Summary Footer */}
+                                <div className="bg-gray-50 px-6 py-4 border-t">
+                                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                        <div className="text-center">
+                                            <div className="text-xs text-gray-500 uppercase tracking-wide">Total Debits</div>
+                                            <div className="text-lg font-bold text-red-600">
+                                                {formatCurrency(filteredRecords.filter((r: any) => r.type === 'expense').reduce((sum: number, r: any) => sum + r.amount, 0))}
+                                            </div>
+                                        </div>
+                                        <div className="text-center">
+                                            <div className="text-xs text-gray-500 uppercase tracking-wide">Total Credits</div>
+                                            <div className="text-lg font-bold text-green-600">
+                                                {formatCurrency(filteredRecords.filter((r: any) => r.type === 'income').reduce((sum: number, r: any) => sum + r.amount, 0))}
+                                            </div>
+                                        </div>
+                                        <div className="text-center">
+                                            <div className="text-xs text-gray-500 uppercase tracking-wide">Net Movement</div>
+                                            <div className={`text-lg font-bold ${(filteredRecords.filter((r: any) => r.type === 'income').reduce((sum: number, r: any) => sum + r.amount, 0) - filteredRecords.filter((r: any) => r.type === 'expense').reduce((sum: number, r: any) => sum + r.amount, 0)) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                {formatCurrency(filteredRecords.filter((r: any) => r.type === 'income').reduce((sum: number, r: any) => sum + r.amount, 0) - filteredRecords.filter((r: any) => r.type === 'expense').reduce((sum: number, r: any) => sum + r.amount, 0))}
+                                            </div>
+                                        </div>
+                                        <div className="text-center">
+                                            <div className="text-xs text-gray-500 uppercase tracking-wide">Current Balance</div>
+                                            <div className={`text-lg font-bold ${financials.netProfit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                {formatCurrency(financials.netProfit)}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {activeTab === 'reports' && (
+                <div className="space-y-6">
+                    {/* Enhanced Financial Reports Header with Live Analytics */}
+                    <div className="bg-gradient-to-r from-purple-600 to-blue-600 rounded-2xl shadow-xl overflow-hidden">
+                        <div className="p-8 text-white">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center">
+                                    <div className="p-3 bg-white/20 backdrop-blur-sm rounded-xl mr-4">
+                                        <Download className="h-8 w-8 text-white" />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-3xl font-bold">ðŸ“Š Financial Reports & Analytics</h2>
+                                        <p className="text-purple-100 mt-1">
+                                            Automated financial reporting from all farm operations
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="text-right">
+                                    <div className="text-4xl font-bold">ðŸ“ˆ</div>
+                                </div>
+                            </div>
+
+                            {/* Live Analytics Dashboard */}
+                            <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+                                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <div className="text-3xl font-bold">8</div>
+                                            <div className="text-purple-200 text-sm">Auto-Generated Records</div>
+                                        </div>
+                                        <div className="text-green-300">
+                                            <Activity className="h-6 w-6" />
+                                        </div>
+                                    </div>
+                                    <div className="mt-2 text-xs text-purple-300">Updated 2 minutes ago</div>
+                                </div>
+
+                                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <div className="text-3xl font-bold text-green-300">KSh 1,215.00</div>
+                                            <div className="text-purple-200 text-sm">Net P&L</div>
+                                        </div>
+                                        <div className="text-green-300">
+                                            <TrendingUp className="h-6 w-6" />
+                                        </div>
+                                    </div>
+                                    <div className="mt-2 text-xs text-green-300">+8.5% vs last period</div>
+                                </div>
+
+                                <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 border border-white/20">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <div className="text-3xl font-bold">1</div>
+                                            <div className="text-purple-200 text-sm">Data from modules</div>
+                                        </div>
+                                        <div className="text-blue-300">
+                                            <Zap className="h-6 w-6" />
+                                        </div>
+                                    </div>
+                                    <div className="mt-2 text-xs text-blue-300">Real-time sync</div>
+                                </div>
+                            </div>
+
+                            {/* Quick Actions */}
+                            <div className="mt-6 flex flex-wrap gap-3">
+                                <button className="bg-white/20 backdrop-blur-sm border border-white/30 text-white px-4 py-2 rounded-lg hover:bg-white/30 transition-all duration-200 text-sm">
+                                    <RefreshCw className="h-4 w-4 inline mr-2" />
+                                    Refresh Data
+                                </button>
+                                <button className="bg-white/20 backdrop-blur-sm border border-white/30 text-white px-4 py-2 rounded-lg hover:bg-white/30 transition-all duration-200 text-sm">
+                                    <Download className="h-4 w-4 inline mr-2" />
+                                    Export All
+                                </button>
+                                <button className="bg-white/20 backdrop-blur-sm border border-white/30 text-white px-4 py-2 rounded-lg hover:bg-white/30 transition-all duration-200 text-sm">
+                                    <Calendar className="h-4 w-4 inline mr-2" />
+                                    Schedule Reports
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Automated Report Generation Status */}
+                    <div className="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-xl p-6">
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-lg font-semibold text-green-800 flex items-center">
+                                <div className="w-3 h-3 bg-green-500 rounded-full mr-2 animate-pulse"></div>
+                                Automated Report Generation
+                            </h3>
+                            <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-sm font-medium">
+                                ACTIVE
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="space-y-3">
+                                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-green-100">
+                                    <div className="flex items-center">
+                                        <div className="w-2 h-2 bg-green-500 rounded-full mr-3"></div>
+                                        <span className="text-sm font-medium text-gray-900">Daily P&L Reports</span>
+                                    </div>
+                                    <span className="text-xs text-green-600 bg-green-100 px-2 py-1 rounded">Auto</span>
+                                </div>
+                                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-green-100">
+                                    <div className="flex items-center">
+                                        <div className="w-2 h-2 bg-green-500 rounded-full mr-3"></div>
+                                        <span className="text-sm font-medium text-gray-900">Expense Tracking</span>
+                                    </div>
+                                    <span className="text-xs text-green-600 bg-green-100 px-2 py-1 rounded">Auto</span>
+                                </div>
+                                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-green-100">
+                                    <div className="flex items-center">
+                                        <div className="w-2 h-2 bg-green-500 rounded-full mr-3"></div>
+                                        <span className="text-sm font-medium text-gray-900">Revenue Analysis</span>
+                                    </div>
+                                    <span className="text-xs text-green-600 bg-green-100 px-2 py-1 rounded">Auto</span>
+                                </div>
+                            </div>
+                            <div className="space-y-3">
+                                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-green-100">
+                                    <div className="flex items-center">
+                                        <div className="w-2 h-2 bg-green-500 rounded-full mr-3"></div>
+                                        <span className="text-sm font-medium text-gray-900">Cash Flow Statements</span>
+                                    </div>
+                                    <span className="text-xs text-green-600 bg-green-100 px-2 py-1 rounded">Auto</span>
+                                </div>
+                                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-green-100">
+                                    <div className="flex items-center">
+                                        <div className="w-2 h-2 bg-green-500 rounded-full mr-3"></div>
+                                        <span className="text-sm font-medium text-gray-900">Farm Performance Metrics</span>
+                                    </div>
+                                    <span className="text-xs text-green-600 bg-green-100 px-2 py-1 rounded">Auto</span>
+                                </div>
+                                <div className="flex items-center justify-between p-3 bg-white rounded-lg border border-green-100">
+                                    <div className="flex items-center">
+                                        <div className="w-2 h-2 bg-yellow-500 rounded-full mr-3"></div>
+                                        <span className="text-sm font-medium text-gray-900">Tax Compliance Reports</span>
+                                    </div>
+                                    <span className="text-xs text-yellow-600 bg-yellow-100 px-2 py-1 rounded">Pending</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Enhanced Report Categories */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {/* Sales Reports */}
+                        <div className="bg-white shadow-lg rounded-xl border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300">
+                            <div className="bg-gradient-to-r from-green-500 to-emerald-600 p-4">
+                                <div className="flex items-center text-white">
+                                    <TrendingUp className="h-6 w-6 mr-3" />
+                                    <h3 className="font-bold text-lg">Sales Reports</h3>
+                                </div>
+                            </div>
+                            <div className="p-6">
+                                <p className="text-sm text-gray-600 mb-4">
+                                    Detailed sales performance, customer analytics, and revenue trends
+                                </p>
+                                <div className="space-y-3">
+                                    {[
+                                        { name: 'Daily Sales Summary', status: 'Ready', data: 'KSh 450.00' },
+                                        { name: 'Monthly Sales Report', status: 'Generating', data: 'KSh 12,350.00' },
+                                        { name: 'Customer Analysis', status: 'Ready', data: '15 customers' },
+                                        { name: 'Product Performance', status: 'Ready', data: '8 products' }
+                                    ].map((report, index) => (
+                                        <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-green-50 transition-colors">
+                                            <div>
+                                                <div className="font-medium text-gray-900 text-sm">{report.name}</div>
+                                                <div className="text-xs text-gray-500">{report.data}</div>
+                                            </div>
+                                            <div className="flex items-center space-x-2">
+                                                <span className={`text-xs px-2 py-1 rounded-full ${report.status === 'Ready'
+                                                    ? 'bg-green-100 text-green-700'
+                                                    : 'bg-yellow-100 text-yellow-700'
+                                                    }`}>
+                                                    {report.status}
+                                                </span>
+                                                <button className="text-green-600 hover:text-green-800">
+                                                    <Download className="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Expense Reports */}
+                        <div className="bg-white shadow-lg rounded-xl border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300">
+                            <div className="bg-gradient-to-r from-red-500 to-pink-600 p-4">
+                                <div className="flex items-center text-white">
+                                    <TrendingDown className="h-6 w-6 mr-3" />
+                                    <h3 className="font-bold text-lg">Expense Reports</h3>
+                                </div>
+                            </div>
+                            <div className="p-6">
+                                <p className="text-sm text-gray-600 mb-4">
+                                    Comprehensive expense tracking and cost analysis
+                                </p>
+                                <div className="space-y-3">
+                                    {[
+                                        { name: 'Feed Expenses', status: 'Ready', data: 'KSh 2,850.00' },
+                                        { name: 'Health & Veterinary', status: 'Ready', data: 'KSh 1,200.00' },
+                                        { name: 'Equipment & Supplies', status: 'Ready', data: 'KSh 750.00' },
+                                        { name: 'Operational Costs', status: 'Generating', data: 'KSh 3,100.00' }
+                                    ].map((report, index) => (
+                                        <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-red-50 transition-colors">
+                                            <div>
+                                                <div className="font-medium text-gray-900 text-sm">{report.name}</div>
+                                                <div className="text-xs text-gray-500">{report.data}</div>
+                                            </div>
+                                            <div className="flex items-center space-x-2">
+                                                <span className={`text-xs px-2 py-1 rounded-full ${report.status === 'Ready'
+                                                    ? 'bg-green-100 text-green-700'
+                                                    : 'bg-yellow-100 text-yellow-700'
+                                                    }`}>
+                                                    {report.status}
+                                                </span>
+                                                <button className="text-red-600 hover:text-red-800">
+                                                    <Download className="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Profitability Reports */}
+                        <div className="bg-white shadow-lg rounded-xl border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300">
+                            <div className="bg-gradient-to-r from-blue-500 to-indigo-600 p-4">
+                                <div className="flex items-center text-white">
+                                    <Target className="h-6 w-6 mr-3" />
+                                    <h3 className="font-bold text-lg">Profitability</h3>
+                                </div>
+                            </div>
+                            <div className="p-6">
+                                <p className="text-sm text-gray-600 mb-4">
+                                    Profit/loss analysis and financial performance metrics
+                                </p>
+                                <div className="space-y-3">
+                                    {[
+                                        { name: 'Profit & Loss', status: 'Ready', data: 'KSh 1,215.00' },
+                                        { name: 'ROI Analysis', status: 'Ready', data: '15.2% ROI' },
+                                        { name: 'Cost per Goat', status: 'Ready', data: 'KSh 125.00' },
+                                        { name: 'Break-even Analysis', status: 'Ready', data: '45 goats/month' }
+                                    ].map((report, index) => (
+                                        <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-blue-50 transition-colors">
+                                            <div>
+                                                <div className="font-medium text-gray-900 text-sm">{report.name}</div>
+                                                <div className="text-xs text-gray-500">{report.data}</div>
+                                            </div>
+                                            <div className="flex items-center space-x-2">
+                                                <span className="bg-green-100 text-green-700 text-xs px-2 py-1 rounded-full">
+                                                    Ready
+                                                </span>
+                                                <button className="text-blue-600 hover:text-blue-800">
+                                                    <Download className="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Tax Reports */}
+                        <div className="bg-white shadow-lg rounded-xl border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300">
+                            <div className="bg-gradient-to-r from-yellow-500 to-orange-600 p-4">
+                                <div className="flex items-center text-white">
+                                    <FileText className="h-6 w-6 mr-3" />
+                                    <h3 className="font-bold text-lg">Tax Reports</h3>
+                                </div>
+                            </div>
+                            <div className="p-6">
+                                <p className="text-sm text-gray-600 mb-4">
+                                    Tax-ready financial statements and compliance reports
+                                </p>
+                                <div className="space-y-3">
+                                    {[
+                                        { name: 'Annual Tax Summary', status: 'Ready', data: 'YTD 2025' },
+                                        { name: 'Quarterly Returns', status: 'Pending', data: 'Q2 2025' },
+                                        { name: 'Deduction Tracker', status: 'Ready', data: 'KSh 2,100.00' },
+                                        { name: 'Compliance Report', status: 'Ready', data: '98% compliant' }
+                                    ].map((report, index) => (
+                                        <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-yellow-50 transition-colors">
+                                            <div>
+                                                <div className="font-medium text-gray-900 text-sm">{report.name}</div>
+                                                <div className="text-xs text-gray-500">{report.data}</div>
+                                            </div>
+                                            <div className="flex items-center space-x-2">
+                                                <span className={`text-xs px-2 py-1 rounded-full ${report.status === 'Ready'
+                                                    ? 'bg-green-100 text-green-700'
+                                                    : 'bg-yellow-100 text-yellow-700'
+                                                    }`}>
+                                                    {report.status}
+                                                </span>
+                                                <button className="text-yellow-600 hover:text-yellow-800">
+                                                    <Download className="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Analytics & Insights */}
+                        <div className="bg-white shadow-lg rounded-xl border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300">
+                            <div className="bg-gradient-to-r from-purple-500 to-violet-600 p-4">
+                                <div className="flex items-center text-white">
+                                    <BarChart3 className="h-6 w-6 mr-3" />
+                                    <h3 className="font-bold text-lg">Analytics & Insights</h3>
+                                </div>
+                            </div>
+                            <div className="p-6">
+                                <p className="text-sm text-gray-600 mb-4">
+                                    Advanced analytics and business intelligence reports
+                                </p>
+                                <div className="space-y-3">
+                                    {[
+                                        { name: 'Performance Dashboard', status: 'Live', data: 'Real-time' },
+                                        { name: 'Trend Analysis', status: 'Ready', data: '6 months' },
+                                        { name: 'Predictive Insights', status: 'Ready', data: 'Q3 forecast' },
+                                        { name: 'Benchmark Reports', status: 'Ready', data: 'Industry avg' }
+                                    ].map((report, index) => (
+                                        <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-purple-50 transition-colors">
+                                            <div>
+                                                <div className="font-medium text-gray-900 text-sm">{report.name}</div>
+                                                <div className="text-xs text-gray-500">{report.data}</div>
+                                            </div>
+                                            <div className="flex items-center space-x-2">
+                                                <span className={`text-xs px-2 py-1 rounded-full ${report.status === 'Live'
+                                                    ? 'bg-blue-100 text-blue-700'
+                                                    : 'bg-green-100 text-green-700'
+                                                    }`}>
+                                                    {report.status}
+                                                </span>
+                                                <button className="text-purple-600 hover:text-purple-800">
+                                                    <Download className="h-4 w-4" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Custom Reports */}
+                        <div className="bg-white shadow-lg rounded-xl border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300">
+                            <div className="bg-gradient-to-r from-gray-500 to-slate-600 p-4">
+                                <div className="flex items-center text-white">
+                                    <PieChart className="h-6 w-6 mr-3" />
+                                    <h3 className="font-bold text-lg">Custom Reports</h3>
+                                </div>
+                            </div>
+                            <div className="p-6">
+                                <p className="text-sm text-gray-600 mb-4">
+                                    Build custom reports tailored to your specific needs
+                                </p>
+                                <div className="space-y-3">
+                                    <button className="w-full p-3 border-2 border-dashed border-gray-300 rounded-lg hover:border-gray-400 hover:bg-gray-50 transition-colors text-center">
+                                        <div className="text-2xl mb-2">âž•</div>
+                                        <div className="font-medium text-gray-700">Create New Report</div>
+                                        <div className="text-xs text-gray-500">Custom fields & filters</div>
+                                    </button>
+
+                                    <div className="space-y-2">
+                                        <div className="text-xs text-gray-600 uppercase tracking-wider font-medium">Saved Templates</div>
+                                        {[
+                                            'Farm Performance Summary',
+                                            'Monthly Financial Overview',
+                                            'Cost Analysis by Category'
+                                        ].map((template, index) => (
+                                            <div key={index} className="flex items-center justify-between p-2 bg-gray-50 rounded text-sm">
+                                                <span className="text-gray-700">{template}</span>
+                                                <button className="text-gray-500 hover:text-gray-700">
+                                                    <Download className="h-3 w-3" />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Report Generation Summary */}
+                    <div className="bg-white shadow-lg rounded-xl border border-gray-100 p-6">
+                        <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
+                            <Activity className="h-5 w-5 mr-2 text-blue-600" />
+                            Report Generation Summary
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                            <div className="text-center p-4 bg-blue-50 rounded-lg">
+                                <div className="text-3xl font-bold text-blue-600">24</div>
+                                <div className="text-sm text-blue-700">Reports Generated Today</div>
+                            </div>
+                            <div className="text-center p-4 bg-green-50 rounded-lg">
+                                <div className="text-3xl font-bold text-green-600">KSh 15,420</div>
+                                <div className="text-sm text-green-700">Total Revenue Tracked</div>
+                            </div>
+                            <div className="text-center p-4 bg-red-50 rounded-lg">
+                                <div className="text-3xl font-bold text-red-600">KSh 8,965</div>
+                                <div className="text-sm text-red-700">Total Expenses Tracked</div>
+                            </div>
+                            <div className="text-center p-4 bg-purple-50 rounded-lg">
+                                <div className="text-3xl font-bold text-purple-600">42%</div>
+                                <div className="text-sm text-purple-700">Profit Margin</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default Financial;
+
+
+
